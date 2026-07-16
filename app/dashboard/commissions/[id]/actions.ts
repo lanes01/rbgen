@@ -178,6 +178,78 @@ export async function sendMessage(commissionId: string, formData: FormData) {
   revalidatePath(`/dashboard/commissions/${commissionId}/messages`)
 }
 
+// ── Final report delivery ────────────────────────────────────────────────────
+// Minimal delivery: upload one finished report (PDF/DOCX) to the report-exports
+// bucket, record it on the commission, and mark the commission delivered (which
+// fires the balance-due trigger). The client can then download it from /portal.
+const REPORT_EXTS = ['pdf', 'docx']
+
+export async function uploadFinalReport(commissionId: string, formData: FormData) {
+  const supabase = await createClient()
+
+  const file = formData.get('report') as File
+  if (!file || file.size === 0) throw new Error('No file selected')
+
+  const ext = (file.name.split('.').pop() || '').toLowerCase()
+  if (!REPORT_EXTS.includes(ext)) {
+    throw new Error('The report must be a PDF or DOCX file.')
+  }
+
+  // Replace any previous report so a commission holds a single current report.
+  const { data: existing } = await supabase
+    .from('commissions')
+    .select('final_report_path')
+    .eq('id', commissionId)
+    .single()
+  if (existing?.final_report_path) {
+    await supabase.storage.from('report-exports').remove([existing.final_report_path])
+  }
+
+  const path = `${commissionId}/report-${Date.now()}.${ext}`
+  const { error: uploadError } = await supabase.storage
+    .from('report-exports')
+    .upload(path, file, { upsert: true })
+  if (uploadError) throw new Error(uploadError.message)
+
+  const { error: updateError } = await supabase
+    .from('commissions')
+    .update({
+      final_report_path: path,
+      final_report_name: file.name,
+      final_report_uploaded_at: new Date().toISOString(),
+      status: 'delivered',
+    })
+    .eq('id', commissionId)
+  if (updateError) throw new Error(updateError.message)
+
+  revalidatePath(`/dashboard/commissions/${commissionId}/report`)
+}
+
+export async function deleteFinalReport(commissionId: string) {
+  const supabase = await createClient()
+
+  const { data: commission } = await supabase
+    .from('commissions')
+    .select('final_report_path')
+    .eq('id', commissionId)
+    .single()
+
+  if (commission?.final_report_path) {
+    await supabase.storage.from('report-exports').remove([commission.final_report_path])
+  }
+
+  await supabase
+    .from('commissions')
+    .update({
+      final_report_path: null,
+      final_report_name: null,
+      final_report_uploaded_at: null,
+    })
+    .eq('id', commissionId)
+
+  revalidatePath(`/dashboard/commissions/${commissionId}/report`)
+}
+
 // ── Payment ────────────────────────────────────────────────────────────────
 export async function setAgreedPrice(commissionId: string, formData: FormData) {
   const supabase = await createClient()

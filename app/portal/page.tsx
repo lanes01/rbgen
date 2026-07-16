@@ -1,20 +1,57 @@
 import { createClient } from '@/lib/supabase/server'
 
+const PACKAGE_LABELS: Record<string, string> = {
+  '3gen': '3-generation research',
+  '6gen': '6-generation research',
+  extended: 'Extended research',
+  custom: 'Bespoke research',
+}
+
+// Client-facing status: a friendly label + a one-line description of where
+// things stand. The internal status values come from the commissions table.
+const STATUS: Record<string, { label: string; note: string }> = {
+  enquiry: { label: 'Enquiry received', note: 'We’re reviewing your enquiry and will be in touch.' },
+  quoted: { label: 'Quote provided', note: 'We’ve sent you a quote for your research.' },
+  deposit_pending: { label: 'Awaiting deposit', note: 'Your research begins once the deposit is received.' },
+  active: { label: 'Research underway', note: 'Marcia is actively researching your family history.' },
+  report_writing: { label: 'Writing your report', note: 'Research is complete and your report is being written.' },
+  delivered: { label: 'Report delivered', note: 'Your finished report is ready to download below.' },
+  closed: { label: 'Complete', note: 'This commission is complete. Thank you.' },
+}
+
+function formatDate(iso: string) {
+  return new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })
+}
+
 export default async function PortalPage() {
   const supabase = await createClient()
   const {
     data: { user },
   } = await supabase.auth.getUser()
+
   const { data: commissions } = await supabase
     .from('commissions')
-    .select('id, status, package_type')
+    .select('id, status, package_type, final_report_path, final_report_name, final_report_uploaded_at')
     .eq('client_id', user!.id)
+    .order('created_at', { ascending: false })
+
+  // Sign a short-lived download URL for any delivered report (RLS restricts this
+  // to the client's own commissions).
+  const withReports = await Promise.all(
+    (commissions ?? []).map(async (c) => {
+      if (!c.final_report_path) return { ...c, reportUrl: null }
+      const { data } = await supabase.storage
+        .from('report-exports')
+        .createSignedUrl(c.final_report_path, 3600)
+      return { ...c, reportUrl: data?.signedUrl ?? null }
+    })
+  )
 
   return (
     <div>
       <h1 className="font-serif text-2xl text-rbgen-parchment mb-6">Your Commission</h1>
 
-      {!commissions || commissions.length === 0 ? (
+      {withReports.length === 0 ? (
         <div className="border border-dashed border-rbgen-gold/30 rounded-lg p-12 text-center">
           <p className="text-rbgen-parchment/60">No active commission yet.</p>
           <p className="text-rbgen-parchment/40 text-sm mt-1">
@@ -22,13 +59,44 @@ export default async function PortalPage() {
           </p>
         </div>
       ) : (
-        <div className="space-y-3">
-          {commissions.map((c) => (
-            <div key={c.id} className="border border-rbgen-gold/20 rounded-lg p-4 bg-rbgen-gold/[0.03]">
-              <p className="text-rbgen-parchment font-medium">{c.package_type}</p>
-              <p className="text-rbgen-parchment/50 text-sm">{c.status}</p>
-            </div>
-          ))}
+        <div className="space-y-5">
+          {withReports.map((c) => {
+            const status = STATUS[c.status] ?? { label: c.status, note: '' }
+            return (
+              <div key={c.id} className="border border-rbgen-gold/20 rounded-lg p-6 bg-rbgen-gold/[0.03]">
+                <div className="flex items-start justify-between gap-4 mb-4">
+                  <div>
+                    <p className="text-rbgen-parchment font-medium text-lg">
+                      {PACKAGE_LABELS[c.package_type] ?? c.package_type}
+                    </p>
+                    <p className="text-rbgen-parchment/60 text-sm mt-1">{status.note}</p>
+                  </div>
+                  <span className="text-xs uppercase tracking-wide bg-rbgen-gold/10 text-rbgen-gold-bright px-3 py-1 rounded-full whitespace-nowrap">
+                    {status.label}
+                  </span>
+                </div>
+
+                {c.final_report_path && (
+                  <div className="border-t border-rbgen-gold/15 pt-4">
+                    <p className="text-sm text-rbgen-parchment/70 mb-2">Your report</p>
+                    <a
+                      href={c.reportUrl ?? '#'}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-2 bg-rbgen-gold hover:bg-rbgen-gold-bright text-rbgen-dark font-semibold px-4 py-2 rounded text-sm transition-colors"
+                    >
+                      ↓ Download {c.final_report_name ?? 'report'}
+                    </a>
+                    {c.final_report_uploaded_at && (
+                      <p className="text-rbgen-parchment/40 text-xs mt-2">
+                        Delivered {formatDate(c.final_report_uploaded_at)}
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
+            )
+          })}
         </div>
       )}
     </div>

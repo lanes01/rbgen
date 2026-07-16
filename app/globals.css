@@ -11,3 +11,9 @@ body {
   color: var(--foreground);
   background: var(--background);
 }
+
+@layer components {
+  .input {
+    @apply w-full bg-rbgen-dark border border-rbgen-gold/30 rounded px-3 py-2 text-rbgen-parchment placeholder:text-rbgen-parchment/30 focus:outline-none focus:border-rbgen-gold transition-colors;
+  }
+}

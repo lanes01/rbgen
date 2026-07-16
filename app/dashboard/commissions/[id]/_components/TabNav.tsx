@@ -10,6 +10,7 @@ const TABS = [
   { label: 'Documents', segment: 'documents' },
   { label: 'Messages', segment: 'messages' },
   { label: 'Payment', segment: 'payment' },
+  { label: 'Report', segment: 'report' },
 ]
 
 export default function TabNav({ commissionId }: { commissionId: string }) {

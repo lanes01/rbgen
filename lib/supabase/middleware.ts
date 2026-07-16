@@ -30,6 +30,9 @@ export async function updateSession(request: NextRequest) {
   const path = request.nextUrl.pathname
   const isAuthPage = path.startsWith('/auth')
   const isPublicPage = path === '/enquiry' || path === '/'
+  // Reachable while logged in: a recovery session is active when setting a new
+  // password, so it must not be bounced off /auth like the other auth pages.
+  const isResetPassword = path === '/auth/reset-password'
 
   // Not logged in — only auth pages and the public enquiry form are allowed.
   if (!user && !isAuthPage && !isPublicPage) {
@@ -47,20 +50,22 @@ export async function updateSession(request: NextRequest) {
       .single()
 
     const role = profile?.role
+    // admin and researcher both have staff (dashboard) access; admin sits above.
+    const isStaff = role === 'researcher' || role === 'admin'
 
-    if (isAuthPage) {
+    if (isAuthPage && !isResetPassword) {
       const url = request.nextUrl.clone()
-      url.pathname = role === 'researcher' ? '/dashboard' : '/portal'
+      url.pathname = isStaff ? '/dashboard' : '/portal'
       return NextResponse.redirect(url)
     }
 
-    if (role === 'researcher' && path.startsWith('/portal')) {
+    if (isStaff && path.startsWith('/portal')) {
       const url = request.nextUrl.clone()
       url.pathname = '/dashboard'
       return NextResponse.redirect(url)
     }
 
-    if (role === 'client' && path.startsWith('/dashboard')) {
+    if (!isStaff && path.startsWith('/dashboard')) {
       const url = request.nextUrl.clone()
       url.pathname = '/portal'
       return NextResponse.redirect(url)

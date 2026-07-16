@@ -39,7 +39,15 @@ export default function LoginPage({
               />
             </div>
             <div>
-              <label className="block text-sm text-rbgen-parchment/80 mb-1">Password</label>
+              <div className="flex items-center justify-between mb-1">
+                <label className="block text-sm text-rbgen-parchment/80">Password</label>
+                <Link
+                  href="/auth/forgot-password"
+                  className="text-xs text-rbgen-gold hover:text-rbgen-gold-bright"
+                >
+                  Forgot password?
+                </Link>
+              </div>
               <input
                 type="password"
                 name="password"
