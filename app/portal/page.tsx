@@ -31,19 +31,23 @@ export default async function PortalPage() {
 
   const { data: commissions } = await supabase
     .from('commissions')
-    .select('id, status, package_type, final_report_path, final_report_name, final_report_uploaded_at')
+    .select('id, status, package_type, report_deliverables(id, file_path, file_name, uploaded_at)')
     .eq('client_id', user!.id)
     .order('created_at', { ascending: false })
 
-  // Sign a short-lived download URL for any delivered report (RLS restricts this
+  // Sign short-lived download URLs for each delivered file (RLS restricts this
   // to the client's own commissions).
   const withReports = await Promise.all(
     (commissions ?? []).map(async (c) => {
-      if (!c.final_report_path) return { ...c, reportUrl: null }
-      const { data } = await supabase.storage
-        .from('report-exports')
-        .createSignedUrl(c.final_report_path, 3600)
-      return { ...c, reportUrl: data?.signedUrl ?? null }
+      const files = await Promise.all(
+        ((c.report_deliverables as { id: string; file_path: string; file_name: string; uploaded_at: string }[]) ?? [])
+          .sort((a, b) => (a.uploaded_at < b.uploaded_at ? 1 : -1))
+          .map(async (d) => {
+            const { data } = await supabase.storage.from('report-exports').createSignedUrl(d.file_path, 3600)
+            return { ...d, signedUrl: data?.signedUrl ?? null }
+          })
+      )
+      return { ...c, files }
     })
   )
 
@@ -76,22 +80,28 @@ export default async function PortalPage() {
                   </span>
                 </div>
 
-                {c.final_report_path && (
+                {c.files.length > 0 && (
                   <div className="border-t border-rbgen-gold/15 pt-4">
-                    <p className="text-sm text-rbgen-parchment/70 mb-2">Your report</p>
-                    <a
-                      href={c.reportUrl ?? '#'}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center gap-2 bg-rbgen-gold hover:bg-rbgen-gold-bright text-rbgen-dark font-semibold px-4 py-2 rounded text-sm transition-colors"
-                    >
-                      ↓ Download {c.final_report_name ?? 'report'}
-                    </a>
-                    {c.final_report_uploaded_at && (
-                      <p className="text-rbgen-parchment/40 text-xs mt-2">
-                        Delivered {formatDate(c.final_report_uploaded_at)}
-                      </p>
-                    )}
+                    <p className="text-sm text-rbgen-parchment/70 mb-2">
+                      Your {c.files.length === 1 ? 'report' : 'files'}
+                    </p>
+                    <div className="space-y-2">
+                      {c.files.map((f) => (
+                        <div key={f.id} className="flex items-center justify-between gap-3">
+                          <a
+                            href={f.signedUrl ?? '#'}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-2 bg-rbgen-gold hover:bg-rbgen-gold-bright text-rbgen-dark font-semibold px-4 py-2 rounded text-sm transition-colors"
+                          >
+                            ↓ Download {f.file_name}
+                          </a>
+                          <span className="text-rbgen-parchment/40 text-xs whitespace-nowrap">
+                            {formatDate(f.uploaded_at)}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
                   </div>
                 )}
               </div>

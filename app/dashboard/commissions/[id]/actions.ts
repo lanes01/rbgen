@@ -178,74 +178,61 @@ export async function sendMessage(commissionId: string, formData: FormData) {
   revalidatePath(`/dashboard/commissions/${commissionId}/messages`)
 }
 
-// ── Final report delivery ────────────────────────────────────────────────────
-// Minimal delivery: upload one finished report (PDF/DOCX) to the report-exports
-// bucket, record it on the commission, and mark the commission delivered (which
-// fires the balance-due trigger). The client can then download it from /portal.
+// ── Report delivery (multiple files) ──────────────────────────────────────────
+// The researcher can deliver several files per commission (written report, tree
+// chart, GEDCOM, etc.) to the report-exports bucket. Each is a row in
+// report_deliverables. Adding the first one marks the commission delivered
+// (which fires the balance-due trigger). Clients download them from /portal.
 const REPORT_EXTS = ['pdf', 'docx']
 
-export async function uploadFinalReport(commissionId: string, formData: FormData) {
+export async function addDeliverable(commissionId: string, formData: FormData) {
   const supabase = await createClient()
+  const {
+    data: { user },
+  } = await supabase.auth.getUser()
 
   const file = formData.get('report') as File
   if (!file || file.size === 0) throw new Error('No file selected')
 
   const ext = (file.name.split('.').pop() || '').toLowerCase()
   if (!REPORT_EXTS.includes(ext)) {
-    throw new Error('The report must be a PDF or DOCX file.')
+    throw new Error('The file must be a PDF or DOCX.')
   }
 
-  // Replace any previous report so a commission holds a single current report.
-  const { data: existing } = await supabase
-    .from('commissions')
-    .select('final_report_path')
-    .eq('id', commissionId)
-    .single()
-  if (existing?.final_report_path) {
-    await supabase.storage.from('report-exports').remove([existing.final_report_path])
-  }
-
-  const path = `${commissionId}/report-${Date.now()}.${ext}`
+  const path = `${commissionId}/deliverable-${Date.now()}.${ext}`
   const { error: uploadError } = await supabase.storage
     .from('report-exports')
     .upload(path, file, { upsert: true })
   if (uploadError) throw new Error(uploadError.message)
 
-  const { error: updateError } = await supabase
-    .from('commissions')
-    .update({
-      final_report_path: path,
-      final_report_name: file.name,
-      final_report_uploaded_at: new Date().toISOString(),
-      status: 'delivered',
-    })
-    .eq('id', commissionId)
-  if (updateError) throw new Error(updateError.message)
+  const { error: insertError } = await supabase.from('report_deliverables').insert({
+    commission_id: commissionId,
+    file_path: path,
+    file_name: file.name,
+    uploaded_by: user?.id,
+  })
+  if (insertError) throw new Error(insertError.message)
+
+  // Mark delivered (idempotent — fires the 14-day balance-due trigger the first
+  // time the status actually transitions).
+  await supabase.from('commissions').update({ status: 'delivered' }).eq('id', commissionId)
 
   revalidatePath(`/dashboard/commissions/${commissionId}/report`)
 }
 
-export async function deleteFinalReport(commissionId: string) {
+export async function deleteDeliverable(commissionId: string, deliverableId: string) {
   const supabase = await createClient()
 
-  const { data: commission } = await supabase
-    .from('commissions')
-    .select('final_report_path')
-    .eq('id', commissionId)
+  const { data: row } = await supabase
+    .from('report_deliverables')
+    .select('file_path')
+    .eq('id', deliverableId)
     .single()
 
-  if (commission?.final_report_path) {
-    await supabase.storage.from('report-exports').remove([commission.final_report_path])
+  if (row?.file_path) {
+    await supabase.storage.from('report-exports').remove([row.file_path])
   }
-
-  await supabase
-    .from('commissions')
-    .update({
-      final_report_path: null,
-      final_report_name: null,
-      final_report_uploaded_at: null,
-    })
-    .eq('id', commissionId)
+  await supabase.from('report_deliverables').delete().eq('id', deliverableId)
 
   revalidatePath(`/dashboard/commissions/${commissionId}/report`)
 }

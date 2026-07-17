@@ -1,5 +1,5 @@
 import { createClient } from '@/lib/supabase/server'
-import { updateEnquiry } from './actions'
+import { updateEnquiry, convertEnquiry } from './actions'
 import { PACKAGE_LABELS } from '@/lib/email'
 
 const STATUSES = ['new', 'contacted', 'converted', 'archived']
@@ -125,6 +125,17 @@ export default async function EnquiriesPage() {
                   </button>
                 </div>
               </form>
+
+              {e.status !== 'converted' && (
+                <form action={convertEnquiry.bind(null, e.id)} className="mt-3">
+                  <button
+                    type="submit"
+                    className="text-sm border border-rbgen-gold/40 hover:border-rbgen-gold text-rbgen-gold-bright px-4 py-1.5 rounded transition-colors"
+                  >
+                    Convert to commission →
+                  </button>
+                </form>
+              )}
             </div>
           ))}
         </div>

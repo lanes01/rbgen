@@ -23,7 +23,9 @@ export default async function PortalLayout({ children }: { children: React.React
           <p className="text-xs text-rbgen-parchment/50">Your Commission</p>
         </div>
         <div className="flex items-center gap-4">
-          <span className="text-sm text-rbgen-parchment/70">{profile?.full_name}</span>
+          <Link href="/account" className="text-sm text-rbgen-parchment/70 hover:text-rbgen-gold-bright transition-colors">
+            {profile?.full_name}
+          </Link>
           <form action={logout}>
             <button className="text-sm text-rbgen-gold hover:text-rbgen-gold-bright transition-colors">
               Sign out

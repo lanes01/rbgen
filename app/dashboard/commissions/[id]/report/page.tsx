@@ -1,5 +1,5 @@
 import { createClient } from '@/lib/supabase/server'
-import { uploadFinalReport, deleteFinalReport } from '../actions'
+import { addDeliverable, deleteDeliverable } from '../actions'
 
 function formatDate(iso: string) {
   return new Date(iso).toLocaleDateString('en-GB', {
@@ -15,70 +15,72 @@ export default async function ReportPage({ params }: { params: Promise<{ id: str
   const { id } = await params
   const supabase = await createClient()
 
-  const { data: commission } = await supabase
-    .from('commissions')
-    .select('final_report_path, final_report_name, final_report_uploaded_at, status')
-    .eq('id', id)
-    .single()
+  const { data: deliverables } = await supabase
+    .from('report_deliverables')
+    .select('id, file_path, file_name, uploaded_at')
+    .eq('commission_id', id)
+    .order('uploaded_at', { ascending: false })
 
-  if (!commission) return null
+  const withUrls = await Promise.all(
+    (deliverables ?? []).map(async (d) => {
+      const { data } = await supabase.storage.from('report-exports').createSignedUrl(d.file_path, 3600)
+      return { ...d, signedUrl: data?.signedUrl ?? null }
+    })
+  )
 
-  let signedUrl: string | null = null
-  if (commission.final_report_path) {
-    const { data } = await supabase.storage
-      .from('report-exports')
-      .createSignedUrl(commission.final_report_path, 3600)
-    signedUrl = data?.signedUrl ?? null
-  }
-
-  const upload = uploadFinalReport.bind(null, id)
-  const remove = deleteFinalReport.bind(null, id)
+  const add = addDeliverable.bind(null, id)
+  const remove = deleteDeliverable.bind(null, id)
 
   return (
     <div className="max-w-xl space-y-8">
       <div>
-        <h2 className="text-rbgen-parchment font-medium mb-1">Final report</h2>
+        <h2 className="text-rbgen-parchment font-medium mb-1">Report &amp; deliverables</h2>
         <p className="text-rbgen-parchment/50 text-sm">
-          Upload the finished report as a PDF or DOCX. The client can download it from their portal,
-          and the commission is marked <span className="text-rbgen-gold-bright">delivered</span> (the
-          balance becomes due 14 days later).
+          Upload the finished report and any extras (tree chart, GEDCOM export, photos as PDF…) as
+          PDF or DOCX. Everything here is downloadable by the client in their portal. Adding the
+          first file marks the commission <span className="text-rbgen-gold-bright">delivered</span>{' '}
+          (the balance becomes due 14 days later).
         </p>
       </div>
 
-      {commission.final_report_path ? (
-        <div className="border border-rbgen-gold/20 rounded-lg p-5 bg-rbgen-gold/[0.03]">
-          <p className="text-xs uppercase tracking-wide text-green-300 mb-2">Delivered</p>
-          <a
-            href={signedUrl ?? '#'}
-            target="_blank"
-            rel="noreferrer"
-            className="text-rbgen-gold-bright hover:underline font-medium break-all"
-          >
-            {commission.final_report_name ?? 'Report'}
-          </a>
-          {commission.final_report_uploaded_at && (
-            <p className="text-rbgen-parchment/40 text-xs mt-1">
-              Uploaded {formatDate(commission.final_report_uploaded_at)}
-            </p>
-          )}
-          <form action={remove} className="mt-4">
-            <button
-              type="submit"
-              className="text-xs text-red-400/70 hover:text-red-400 transition-colors"
-            >
-              Remove report
-            </button>
-          </form>
-        </div>
-      ) : (
-        <p className="text-rbgen-parchment/50 text-sm">No report delivered yet.</p>
-      )}
+      <div>
+        <p className="text-xs uppercase tracking-wide text-rbgen-parchment/50 mb-2">
+          Delivered files ({withUrls.length})
+        </p>
+        {withUrls.length === 0 ? (
+          <p className="text-rbgen-parchment/50 text-sm">Nothing delivered yet.</p>
+        ) : (
+          <div className="space-y-2">
+            {withUrls.map((d) => (
+              <div
+                key={d.id}
+                className="border border-rbgen-gold/20 rounded-lg p-3 bg-rbgen-gold/[0.03] flex items-center justify-between gap-3"
+              >
+                <div className="min-w-0">
+                  <a
+                    href={d.signedUrl ?? '#'}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-rbgen-gold-bright hover:underline truncate block"
+                  >
+                    {d.file_name}
+                  </a>
+                  <p className="text-rbgen-parchment/40 text-xs">Uploaded {formatDate(d.uploaded_at)}</p>
+                </div>
+                <form action={remove.bind(null, d.id)}>
+                  <button type="submit" className="text-xs text-red-400/70 hover:text-red-400 flex-shrink-0">
+                    Remove
+                  </button>
+                </form>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
 
-      <form action={upload} className="space-y-4" encType="multipart/form-data">
+      <form action={add} className="space-y-4 border-t border-rbgen-gold/15 pt-6" encType="multipart/form-data">
         <div>
-          <label className="block text-sm text-rbgen-parchment/70 mb-1">
-            {commission.final_report_path ? 'Replace report file' : 'Report file'} (PDF or DOCX)
-          </label>
+          <label className="block text-sm text-rbgen-parchment/70 mb-1">Add a file (PDF or DOCX)</label>
           <input
             type="file"
             name="report"
@@ -91,7 +93,7 @@ export default async function ReportPage({ params }: { params: Promise<{ id: str
           type="submit"
           className="bg-rbgen-gold hover:bg-rbgen-gold-bright text-rbgen-dark font-semibold px-5 py-2 rounded transition-colors"
         >
-          {commission.final_report_path ? 'Upload new version' : 'Deliver report'}
+          Upload &amp; deliver
         </button>
       </form>
     </div>

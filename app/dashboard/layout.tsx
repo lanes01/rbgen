@@ -37,14 +37,14 @@ export default async function DashboardLayout({ children }: { children: React.Re
             </Link>
           </nav>
           <div className="flex items-center gap-4 border-l border-rbgen-gold/20 pl-6">
-            <span className="text-sm text-rbgen-parchment/70 flex items-center gap-2">
+            <Link href="/account" className="text-sm text-rbgen-parchment/70 flex items-center gap-2 hover:text-rbgen-gold-bright transition-colors">
               {profile?.full_name}
               {profile?.role === 'admin' && (
                 <span className="text-[10px] uppercase tracking-wide bg-rbgen-rust/40 text-rbgen-parchment px-1.5 py-0.5 rounded">
                   Admin
                 </span>
               )}
-            </span>
+            </Link>
             <form action={logout}>
               <button className="text-sm text-rbgen-gold hover:text-rbgen-gold-bright transition-colors">
                 Sign out
