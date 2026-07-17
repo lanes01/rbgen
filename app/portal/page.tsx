@@ -23,6 +23,10 @@ function formatDate(iso: string) {
   return new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })
 }
 
+function formatMoney(n: number) {
+  return `£${n.toFixed(2)}`
+}
+
 export default async function PortalPage() {
   const supabase = await createClient()
   const {
@@ -31,7 +35,9 @@ export default async function PortalPage() {
 
   const { data: commissions } = await supabase
     .from('commissions')
-    .select('id, status, package_type, report_deliverables(id, file_path, file_name, uploaded_at)')
+    .select(
+      'id, status, package_type, agreed_price, deposit_amount, balance_due_date, balance_paid, report_deliverables(id, file_path, file_name, uploaded_at)'
+    )
     .eq('client_id', user!.id)
     .order('created_at', { ascending: false })
 
@@ -66,6 +72,10 @@ export default async function PortalPage() {
         <div className="space-y-5">
           {withReports.map((c) => {
             const status = STATUS[c.status] ?? { label: c.status, note: '' }
+            const balanceDue =
+              c.status === 'delivered' && !c.balance_paid && c.agreed_price != null
+                ? (c.agreed_price ?? 0) - (c.deposit_amount ?? 0)
+                : null
             return (
               <div key={c.id} className="border border-rbgen-gold/20 rounded-lg p-6 bg-rbgen-gold/[0.03]">
                 <div className="flex items-start justify-between gap-4 mb-4">
@@ -79,6 +89,21 @@ export default async function PortalPage() {
                     {status.label}
                   </span>
                 </div>
+
+                {balanceDue != null && balanceDue > 0 && (
+                  <div className="border-t border-rbgen-gold/15 pt-4 mb-4">
+                    <div className="rounded-lg border border-rbgen-gold/40 bg-rbgen-gold/10 px-4 py-3">
+                      <p className="text-rbgen-gold-bright font-medium text-sm">
+                        Balance due: {formatMoney(balanceDue)}
+                      </p>
+                      <p className="text-rbgen-parchment/70 text-sm mt-1">
+                        Your report is ready to download below. The remaining balance is now due
+                        {c.balance_due_date ? ` by ${formatDate(c.balance_due_date)}` : ''}. Please
+                        arrange payment as agreed with Root &amp; Branch Genealogy.
+                      </p>
+                    </div>
+                  </div>
+                )}
 
                 {c.files.length > 0 && (
                   <div className="border-t border-rbgen-gold/15 pt-4">
